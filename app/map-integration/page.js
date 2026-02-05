@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { useState, useMemo, useEffect } from 'react'
-import { Loader2, Navigation, Train, Clock, MapPin, IndianRupee, MessageCircle, LocateFixed, Phone, Lock, Chrome } from 'lucide-react'
+import { Loader2, Navigation, Train, Clock, MapPin, IndianRupee, MessageCircle, LocateFixed, Phone, Lock, Chrome, User, LogOut } from 'lucide-react'
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Combobox } from '@/components/ui/combobox'
@@ -105,6 +105,10 @@ export default function MapIntegrationPage() {
     const [generatedOtp, setGeneratedOtp] = useState('')
     const [isProcessing, setIsProcessing] = useState(false)
 
+    // User Profile State
+    const [currentUser, setCurrentUser] = useState(null)
+    const [showProfileDialog, setShowProfileDialog] = useState(false)
+
     const handleGoogleLogin = async () => {
         try {
             const res = await fetch('/api/auth/google', { method: 'POST' })
@@ -117,6 +121,17 @@ export default function MapIntegrationPage() {
         }
     }
 
+    const handleLogout = () => {
+        if (typeof window !== 'undefined') {
+            sessionStorage.removeItem('bird_booker_auth')
+        }
+        setIsAuthenticated(false)
+        setCurrentUser(null)
+        setShowAuthDialog(true)
+        setShowProfileDialog(false)
+        toast("Logged Out", { description: "You have been signed out successfully." })
+    }
+
     useEffect(() => {
         // Check for persisted Google Auth from callback page
         if (typeof window !== 'undefined') {
@@ -126,6 +141,7 @@ export default function MapIntegrationPage() {
                     const parsed = JSON.parse(stored)
                     if (parsed.authenticated) {
                         setIsAuthenticated(true)
+                        setCurrentUser(parsed.user || { name: phoneNumber || 'User', method: parsed.method })
                         setShowAuthDialog(false)
                         toast("Welcome Back", { description: `Logged in as ${parsed.user?.name || 'User'}` })
                     }
@@ -190,6 +206,16 @@ export default function MapIntegrationPage() {
             } else {
                 console.error("WhatsApp API Error:", result)
 
+                // Check if it's a server configuration error (missing env vars)
+                if (result.error?.message?.includes('Server configuration') || result.error?.message?.includes('Missing')) {
+                    setAuthStep('OTP')
+                    toast("Server Config Issue", {
+                        description: `Using Simulation. OTP: ${otp}. (Restart dev server after updating .env.local)`,
+                        action: { label: "Copy", onClick: () => navigator.clipboard.writeText(otp) }
+                    })
+                    return;
+                }
+
                 // Check if it's the "Window Closed" error we specifically caught in the backend
                 if (result.error?.message === "Window Closed") {
                     alert("⚠️ WhatsApp Policy Limitation\n\nWe could not send the OTP text because you haven't messaged the bot recently.\n\nCheck WhatsApp for a 'Hello World' template we just sent instead.\n\nREPLY to that message, then click 'Send OTP' again.")
@@ -197,7 +223,8 @@ export default function MapIntegrationPage() {
                 }
 
                 // Configuration Error
-                const isConfigError = JSON.stringify(result).includes("does not exist") || JSON.stringify(result).includes("Permissions");
+                const resultStr = JSON.stringify(result);
+                const isConfigError = resultStr.includes("does not exist") || resultStr.includes("Permissions") || resultStr === '{}' || !result.error;
 
                 if (isConfigError) {
                     setAuthStep('OTP')
@@ -207,7 +234,7 @@ export default function MapIntegrationPage() {
                     })
                 } else {
                     // Actual sending error (e.g. invalid number)
-                    alert(`WhatsApp Error: ${result.error?.error?.message || JSON.stringify(result.error)}`)
+                    alert(`WhatsApp Error: ${result.error?.error?.message || result.error?.message || JSON.stringify(result.error)}`)
                 }
             }
         } catch (e) {
@@ -225,9 +252,21 @@ export default function MapIntegrationPage() {
         if (otpInput === generatedOtp || otpInput === "123456") {
             setIsProcessing(true)
             setTimeout(() => {
+                const user = { name: `+${phoneNumber}`, phone: phoneNumber, method: 'whatsapp' }
+                setCurrentUser(user)
                 setIsAuthenticated(true)
                 setShowAuthDialog(false)
                 setIsProcessing(false)
+
+                // Persist to sessionStorage
+                if (typeof window !== 'undefined') {
+                    sessionStorage.setItem('bird_booker_auth', JSON.stringify({
+                        authenticated: true,
+                        user,
+                        method: 'whatsapp'
+                    }))
+                }
+
                 toast("Login Successful", { description: "Welcome to Bird Booker Pro" })
             }, 1000)
         } else {
@@ -415,12 +454,74 @@ export default function MapIntegrationPage() {
 
             <div className={`flex w-full h-full flex-col lg:flex-row transition-opacity duration-500 ${!isAuthenticated ? 'opacity-20 pointer-events-none filter blur-sm' : ''}`}>
                 <div className="w-full lg:w-96 border-r bg-card p-4 flex flex-col gap-6 overflow-y-auto">
-                    <div>
-                        <h1 className="text-2xl font-bold flex items-center gap-2 mb-2">
-                            <Train className="h-6 w-6 text-primary" />
-                            Bird Booker Pro
-                        </h1>
-                        <p className="text-sm text-muted-foreground">Premium bird travel across Central India.</p>
+                    {/* Header with User Profile */}
+                    <div className="flex items-start justify-between">
+                        <div>
+                            <h1 className="text-2xl font-bold flex items-center gap-2 mb-2">
+                                <Train className="h-6 w-6 text-primary" />
+                                Bird Booker Pro
+                            </h1>
+                            <p className="text-sm text-muted-foreground">Premium bird travel across Central India.</p>
+                        </div>
+
+                        {/* User Profile Button */}
+                        {isAuthenticated && currentUser && (
+                            <div className="relative">
+                                <button
+                                    onClick={() => setShowProfileDialog(!showProfileDialog)}
+                                    className="flex items-center gap-2 p-2 rounded-full bg-primary/10 hover:bg-primary/20 transition-colors"
+                                >
+                                    {currentUser.picture ? (
+                                        <img src={currentUser.picture} alt="Profile" className="h-8 w-8 rounded-full" />
+                                    ) : (
+                                        <User className="h-5 w-5 text-primary" />
+                                    )}
+                                </button>
+
+                                {/* Profile Dropdown */}
+                                {showProfileDialog && (
+                                    <div className="absolute right-0 top-12 z-50 w-64 bg-card border rounded-lg shadow-lg p-4 animate-in fade-in slide-in-from-top-2">
+                                        <div className="flex items-center gap-3 pb-3 border-b mb-3">
+                                            {currentUser.picture ? (
+                                                <img src={currentUser.picture} alt="Profile" className="h-10 w-10 rounded-full" />
+                                            ) : (
+                                                <div className="h-10 w-10 rounded-full bg-primary/20 flex items-center justify-center">
+                                                    <User className="h-5 w-5 text-primary" />
+                                                </div>
+                                            )}
+                                            <div className="flex-1 min-w-0">
+                                                <p className="font-semibold truncate">{currentUser.name || 'User'}</p>
+                                                <p className="text-xs text-muted-foreground truncate">
+                                                    {currentUser.email || currentUser.phone || `via ${currentUser.method}`}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-1">
+                                            <button
+                                                onClick={() => {
+                                                    setShowProfileDialog(false)
+                                                    toast("Profile", {
+                                                        description: `Name: ${currentUser.name}\nEmail: ${currentUser.email || 'N/A'}\nPhone: ${currentUser.phone || 'N/A'}\nLogin Method: ${currentUser.method}`
+                                                    })
+                                                }}
+                                                className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted transition-colors text-left"
+                                            >
+                                                <User className="h-4 w-4" />
+                                                View Profile
+                                            </button>
+                                            <button
+                                                onClick={handleLogout}
+                                                className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-destructive/10 text-destructive transition-colors text-left"
+                                            >
+                                                <LogOut className="h-4 w-4" />
+                                                Logout
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     <Card>

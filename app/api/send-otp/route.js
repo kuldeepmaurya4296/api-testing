@@ -1,9 +1,21 @@
 import { NextResponse } from 'next/server';
 
-const META_ACCESS_TOKEN = "EAAdFaVZAX0ukBQhakT1cKufUqzJ3f0renBggREZBD48zDX84PfrLWtc1zOHHUHLAfLjJ2P93MRKIfou7yGP4H7MDGKNEG9A0mESXJzYxlOIVdbI6ZCykxaGzZBWfs4ybGQaIeAdBCQNbg0zljlGGSH1mZBwsFXLzVNZC9gcMjauVzxflCTVkkiY6vldOxZCW4UkDIDVW70vKv6QohYwI1xcw0SYZASiZCwKVpucU4oj9puZAKlOIBrsCCS29kcyudVIWoWv4Ikg7ZBuTLkenfUx5InwRzAU";
-const PHONE_NUMBER_ID = "903240422880153";
-
 export async function POST(request) {
+    const META_ACCESS_TOKEN = process.env.META_ACCESS_TOKEN;
+    const PHONE_NUMBER_ID = process.env.META_PHONE_NUMBER_ID;
+
+    // Validate environment variables
+    if (!META_ACCESS_TOKEN || !PHONE_NUMBER_ID) {
+        console.error('[OTP ERROR] Missing environment variables:', {
+            hasToken: !!META_ACCESS_TOKEN,
+            hasPhoneId: !!PHONE_NUMBER_ID
+        });
+        return NextResponse.json({
+            success: false,
+            error: { message: 'Server configuration error: Missing WhatsApp API credentials' }
+        }, { status: 500 });
+    }
+
     try {
         const body = await request.json();
         const { phoneNumber, otp } = body;
